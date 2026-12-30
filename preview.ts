@@ -14,14 +14,17 @@ export async function preview(matchesFilters: (job: Job) => boolean): Promise<vo
   const seen = new Set<number>();
   const matches: Job[] = [];
 
+  let refreshedAt: string | undefined;
   while (true) {
     const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error(`Sample jobs request failed: HTTP ${response.status}`);
     const page = await response.json() as {
       jobs: SampleJob[];
-      sample: { size: number };
+      sample: { size: number; refreshed_at: string };
       next_cursor: string | null;
     };
+    refreshedAt ??= page.sample.refreshed_at;
+    if (refreshedAt !== page.sample.refreshed_at) throw new Error("The sample refreshed. Run the preview again.");
     const before = seen.size;
     for (const row of page.jobs) {
       if (seen.has(row.id)) continue;
@@ -37,7 +40,8 @@ export async function preview(matchesFilters: (job: Job) => boolean): Promise<vo
       };
       if (matchesFilters(job)) matches.push(job);
     }
-    if (!page.next_cursor || seen.size >= page.sample.size) break;
+    if (seen.size === page.sample.size) break;
+    if (!page.next_cursor || seen.size > page.sample.size) throw new Error("Incomplete US sample");
     if (before === seen.size) throw new Error("Sample jobs page returned no new results");
     url.searchParams.set("cursor", page.next_cursor);
   }
